@@ -35,5 +35,5 @@ const worker = `export default { async fetch(request, env) {
 }};\n`;
 await writeFile(new URL("server/index.js", out), worker);
 await mkdir(new URL(".openai/", out), { recursive: true });
-await writeFile(new URL(".openai/hosting.json", out), JSON.stringify({ project_id: hosting.project_id, assets: { binding: "ASSETS" } }, null, 2));
+await writeFile(new URL(".openai/hosting.json", out), JSON.stringify({ project_id: hosting.project_id }, null, 2));
 console.log(`Built ${join(new URL(out).pathname, "")} for ${siteUrl}`);
