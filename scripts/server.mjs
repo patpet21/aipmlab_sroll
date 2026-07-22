@@ -10,7 +10,7 @@ const port = Number(process.env.AIPM_PORT || 4173);
 createServer((req, res) => {
   let pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
   if (requestedRoot === "src") {
-    if (pathname.startsWith("/assets/") || pathname === "/og.png") pathname = `/public${pathname}`;
+    if (pathname.startsWith("/assets/") || pathname.startsWith("/frames/") || pathname === "/og.png") pathname = `/public${pathname}`;
     else if (pathname === "/config.js") {
       res.writeHead(200, { "content-type": mime[".js"] });
       res.end(`window.AIPMLAB_CONFIG={formEndpoint:${JSON.stringify(process.env.PUBLIC_FORM_ENDPOINT || "")},analyticsId:${JSON.stringify(process.env.PUBLIC_ANALYTICS_ID || "")}};`);

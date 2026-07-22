@@ -8,7 +8,8 @@
   <meta name="theme-color" content="#061525">
   <link rel="canonical" href="__SITE_URL__/">
   <link rel="icon" href="/assets/favicon.png" type="image/png">
-  <link rel="preload" href="/assets/aipmlab-scroll-part1.webp" as="image" type="image/webp" fetchpriority="high">
+  <link rel="preload" href="/frames/desktop/frame-0001.webp" as="image" type="image/webp" media="(min-width: 761px)" fetchpriority="high">
+  <link rel="preload" href="/frames/mobile/frame-0001.webp" as="image" type="image/webp" media="(max-width: 760px)" fetchpriority="high">
   <link rel="stylesheet" href="/styles.css">
   <meta property="og:type" content="website">
   <meta property="og:title" content="AI PM Lab | Controlled Execution for the Built Environment">
@@ -40,15 +41,11 @@
     <section class="scroll-hero" id="top" data-scroll-hero aria-labelledby="hero-title">
       <div class="hero-sticky">
         <div class="hero-media" aria-hidden="true">
-          <video data-hero-video muted playsinline preload="metadata" poster="/assets/aipmlab-scroll-part1.webp"><source src="/assets/ai-project-control-core.mp4" type="video/mp4"><source src="/assets/ai-project-control-core.mov" type="video/quicktime"></video>
-          <div class="fallback-sequence" data-fallback>
-            <img src="/assets/aipmlab-scroll-part1.webp" alt="" width="1672" height="941" fetchpriority="high">
-            <img src="/assets/aipmlab-scroll-part2.webp" alt="" width="1672" height="941" loading="lazy">
-            <img src="/assets/aipmlab-scroll-part3.webp" alt="" width="1672" height="941" loading="lazy">
-            <img src="/assets/aipmlab-scroll-part4.webp" alt="" width="1672" height="941" loading="lazy">
-          </div>
+          <picture class="sequence-poster" data-sequence-poster><source media="(max-width: 760px)" srcset="/frames/mobile/frame-0001.webp"><img src="/frames/desktop/frame-0001.webp" alt="" width="1916" height="1080" fetchpriority="high"></picture>
+          <canvas data-hero-canvas width="1916" height="1080"></canvas>
           <div class="hero-shade"></div>
         </div>
+        <div class="sequence-loader" data-sequence-loader aria-live="polite"><span>Loading control sequence</span><i><b data-loader-progress></b></i><em data-loader-count>0%</em></div>
         <div class="hero-topline">Intelligent control for built environments</div>
         <div class="hero-copy">
           <p class="eyebrow">AI Project Management Consulting for the Built Environment</p>

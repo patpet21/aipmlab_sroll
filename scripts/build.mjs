@@ -17,6 +17,7 @@ for (const file of ["index.html", "styles.css", "script.js", "robots.txt", "site
   await writeFile(new URL(file, out), source.replaceAll("__SITE_URL__", siteUrl));
 }
 await cp(assets, new URL("assets/", out), { recursive: true });
+await cp(new URL("../public/frames/", import.meta.url), new URL("frames/", out), { recursive: true });
 await cp(new URL("../public/og.png", import.meta.url), new URL("og.png", out));
 await writeFile(new URL("config.js", out), `window.AIPMLAB_CONFIG=${JSON.stringify({
   formEndpoint: process.env.PUBLIC_FORM_ENDPOINT || "",

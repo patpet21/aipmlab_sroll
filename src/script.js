@@ -3,8 +3,6 @@
 
   const config = window.AIPMLAB_CONFIG || {};
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  const saveData = navigator.connection?.saveData;
-  const lowMemory = navigator.deviceMemory && navigator.deviceMemory < 4;
 
   function track(event, detail = {}) {
     const payload = { event, ...detail };
@@ -37,78 +35,183 @@
 
   const hero = document.querySelector("[data-scroll-hero]");
   const media = hero.querySelector(".hero-media");
-  const video = hero.querySelector("[data-hero-video]");
-  const fallback = [...hero.querySelectorAll("[data-fallback] img")];
+  const canvas = hero.querySelector("[data-hero-canvas]");
+  const context = canvas.getContext("2d", { alpha: false, desynchronized: true });
   const messages = [...hero.querySelectorAll(".stage-messages p")];
   const progressBar = hero.querySelector("[data-progress]");
+  const loader = hero.querySelector("[data-sequence-loader]");
+  const loaderProgress = hero.querySelector("[data-loader-progress]");
+  const loaderCount = hero.querySelector("[data-loader-count]");
+  const FRAME_COUNT = 60;
+  const DWELL_WIDTH = .04;
+  const DWELL_PEAK = 2.8;
+  const LERP_FACTOR = .11;
+  const DWELL_CENTERS = [.125, .375, .625, .875];
+  const reducedSequence = reducedMotion.matches;
+  let mobileSequence = matchMedia("(max-width: 760px)").matches;
+  let frames = new Array(FRAME_COUNT);
+  let sequenceVersion = 0;
+  let loadedCount = 0;
+  let settledCount = 0;
   let progress = 0;
-  let targetTime = 0;
-  let currentTime = 0;
+  let targetFrame = 0;
+  let currentFrame = 0;
   let raf = 0;
   let lastStage = 0;
   let heroCompleteSent = false;
-  let videoReady = false;
-  let fallbackMode = reducedMotion.matches || saveData || lowMemory;
+
+  const remapTable = (() => {
+    const steps = 400;
+    const values = [0];
+    let total = 0;
+    for (let index = 1; index <= steps; index += 1) {
+      const point = index / steps;
+      let resistance = 1;
+      DWELL_CENTERS.forEach((center) => {
+        const distance = Math.abs(point - center);
+        if (distance < DWELL_WIDTH) resistance += DWELL_PEAK * (1 - distance / DWELL_WIDTH);
+      });
+      total += 1 / resistance;
+      values.push(total);
+    }
+    return values.map((value) => value / total);
+  })();
+
+  function remapProgress(value) {
+    const scaled = Math.max(0, Math.min(1, value)) * (remapTable.length - 1);
+    const lower = Math.floor(scaled);
+    const upper = Math.min(remapTable.length - 1, lower + 1);
+    const fraction = scaled - lower;
+    return remapTable[lower] + (remapTable[upper] - remapTable[lower]) * fraction;
+  }
+
+  function framePath(index) {
+    const directory = mobileSequence ? "mobile" : "desktop";
+    return `/frames/${directory}/frame-${String(index + 1).padStart(4, "0")}.webp`;
+  }
+
+  function updateLoader() {
+    const percent = Math.round((settledCount / FRAME_COUNT) * 100);
+    canvas.dataset.loadedFrames = String(loadedCount);
+    loaderProgress.style.transform = `scaleX(${percent / 100})`;
+    loaderCount.textContent = `${Math.floor(percent / 10) * 10}%`;
+    if (settledCount === FRAME_COUNT || reducedSequence) loader.classList.add("loaded");
+  }
+
+  function nearestLoadedFrame(index) {
+    const rounded = Math.max(0, Math.min(FRAME_COUNT - 1, Math.round(index)));
+    if (frames[rounded]) return rounded;
+    for (let distance = 1; distance < FRAME_COUNT; distance += 1) {
+      const before = rounded - distance;
+      const after = rounded + distance;
+      if (before >= 0 && frames[before]) return before;
+      if (after < FRAME_COUNT && frames[after]) return after;
+    }
+    return -1;
+  }
+
+  function sizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    const width = Math.max(1, Math.round(rect.width * ratio));
+    const height = Math.max(1, Math.round(rect.height * ratio));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+  }
+
+  function drawFrame(index) {
+    const nearest = nearestLoadedFrame(index);
+    if (nearest < 0) return;
+    const image = frames[nearest];
+    canvas.dataset.frame = String(nearest + 1);
+    sizeCanvas();
+    const scale = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
+    const width = image.naturalWidth * scale;
+    const height = image.naturalHeight * scale;
+    context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    media.classList.add("canvas-ready");
+  }
+
+  function animateSequence() {
+    raf = 0;
+    if (document.hidden || reducedSequence) return;
+    const delta = targetFrame - currentFrame;
+    currentFrame = Math.abs(delta) < .025 ? targetFrame : currentFrame + delta * LERP_FACTOR;
+    drawFrame(currentFrame);
+    if (Math.abs(targetFrame - currentFrame) >= .025) raf = requestAnimationFrame(animateSequence);
+  }
+
+  function requestSequenceDraw() {
+    if (!raf && !document.hidden && !reducedSequence) raf = requestAnimationFrame(animateSequence);
+  }
+
+  function loadFrame(index, version) {
+    if (frames[index]) return Promise.resolve();
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.decoding = "async";
+      image.onload = async () => {
+        try { await image.decode(); } catch { /* decoded by onload */ }
+        if (version !== sequenceVersion) return resolve();
+        frames[index] = image;
+        loadedCount += 1;
+        settledCount += 1;
+        updateLoader();
+        drawFrame(reducedSequence ? 0 : currentFrame);
+        resolve();
+      };
+      image.onerror = () => { if (version === sequenceVersion) { settledCount += 1; updateLoader(); } resolve(); };
+      image.src = framePath(index);
+    });
+  }
+
+  async function loadSequence() {
+    const version = ++sequenceVersion;
+    canvas.dataset.sequence = mobileSequence ? "mobile" : "desktop";
+    frames = new Array(FRAME_COUNT);
+    loadedCount = 0;
+    settledCount = 0;
+    loader.classList.remove("loaded");
+    updateLoader();
+    await loadFrame(0, version);
+    if (version !== sequenceVersion || reducedSequence) return;
+    const critical = [15, 30, 45, 59];
+    await Promise.all(critical.map((index) => loadFrame(index, version)));
+    const remaining = Array.from({ length: FRAME_COUNT }, (_, index) => index).filter((index) => index !== 0 && !critical.includes(index));
+    for (let offset = 0; offset < remaining.length && version === sequenceVersion; offset += 6) {
+      await Promise.all(remaining.slice(offset, offset + 6).map((index) => loadFrame(index, version)));
+    }
+  }
 
   function calculateProgress() {
     const rect = hero.getBoundingClientRect();
     const range = Math.max(1, hero.offsetHeight - innerHeight);
-    progress = Math.max(0, Math.min(1, -rect.top / range));
-    media.classList.toggle("at-start", progress < .012);
+    const rawProgress = Math.max(0, Math.min(1, -rect.top / range));
+    progress = remapProgress(rawProgress);
     progressBar.style.transform = `scaleY(${progress})`;
     const stage = Math.min(3, Math.floor(progress * 3.999));
     if (stage !== lastStage) {
       messages.forEach((item, index) => item.classList.toggle("active", index === stage));
       lastStage = stage;
     }
-    if (fallbackMode) updateFallback(progress);
-    else if (videoReady) {
-      targetTime = progress * Math.max(0, video.duration - 0.04);
-      if (!raf) raf = requestAnimationFrame(syncVideo);
-    }
+    targetFrame = reducedSequence ? 0 : progress * (FRAME_COUNT - 1);
+    requestSequenceDraw();
     if (progress > .98 && !heroCompleteSent) { heroCompleteSent = true; track("hero_completion"); }
-  }
-
-  function syncVideo() {
-    raf = 0;
-    if (!videoReady || fallbackMode) return;
-    const delta = targetTime - currentTime;
-    currentTime += delta * (Math.abs(delta) > .6 ? .24 : .13);
-    if (Math.abs(delta) < .018) currentTime = targetTime;
-    try { if (Math.abs(video.currentTime - currentTime) > .016) video.currentTime = currentTime; }
-    catch { activateFallback(); return; }
-    if (Math.abs(targetTime - currentTime) > .018) raf = requestAnimationFrame(syncVideo);
-  }
-
-  function updateFallback(value) {
-    const scaled = value * 3;
-    fallback.forEach((image, index) => {
-      const opacity = Math.max(0, Math.min(1, 1 - Math.abs(scaled - index)));
-      image.style.opacity = opacity;
-      image.style.transform = `scale(${1.01 + opacity * .012})`;
-    });
-  }
-
-  function activateFallback() {
-    fallbackMode = true; videoReady = false; media.classList.add("use-fallback"); media.classList.remove("video-ready");
-    if (raf) cancelAnimationFrame(raf); raf = 0; updateFallback(progress);
-  }
-
-  if (fallbackMode) activateFallback();
-  else {
-    video.pause();
-    video.addEventListener("loadedmetadata", () => {
-      if (!Number.isFinite(video.duration) || video.duration <= 0) return activateFallback();
-      videoReady = true; currentTime = 0; targetTime = 0; video.currentTime = .001; media.classList.add("video-ready", "at-start"); calculateProgress();
-    }, { once: true });
-    video.addEventListener("error", activateFallback, { once: true });
-    setTimeout(() => { if (!videoReady) activateFallback(); }, 7000);
   }
   reducedMotion.addEventListener?.("change", () => location.reload());
   let scrollTick = false;
   function requestHeroUpdate() { if (scrollTick) return; scrollTick = true; requestAnimationFrame(() => { calculateProgress(); scrollTick = false; }); }
   addEventListener("scroll", requestHeroUpdate, { passive: true });
-  addEventListener("resize", requestHeroUpdate, { passive: true });
+  addEventListener("resize", () => {
+    const nextMobile = matchMedia("(max-width: 760px)").matches;
+    if (nextMobile !== mobileSequence) { mobileSequence = nextMobile; loadSequence(); }
+    drawFrame(currentFrame);
+    requestHeroUpdate();
+  }, { passive: true });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { drawFrame(currentFrame); requestSequenceDraw(); } });
+  loadSequence();
   calculateProgress();
 
   const revealObserver = reducedMotion.matches ? null : new IntersectionObserver((entries) => {
